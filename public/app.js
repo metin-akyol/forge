@@ -1014,6 +1014,10 @@ V.settings = async () => {
       <div class="fields two"><label>Weight<select name="weight_unit"><option value="lb" ${s.weight_unit === 'lb' ? 'selected' : ''}>Pounds (lb)</option><option value="kg" ${s.weight_unit === 'kg' ? 'selected' : ''}>Kilograms (kg)</option></select></label>
         <label>Distance<select name="distance_unit"><option value="mi" ${s.distance_unit === 'mi' ? 'selected' : ''}>Miles (mi)</option><option value="km" ${s.distance_unit === 'km' ? 'selected' : ''}>Kilometres (km)</option></select></label></div>
       <p class="hint">Stored internally in kg/km, so switching never changes your data.</p>
+      <div class="card-head" style="margin-top:20px"><h2>Day 1</h2></div>
+      <div class="row" style="align-items:flex-end"><label style="flex:1">Start date (Day 1 of the forge)<input type="date" name="start_date" value="${esc(s.start_date || '')}"></label>
+        <button class="btn" type="button" data-act="start-today">Make today Day 1</button></div>
+      <p class="hint">Streaks, the day counter and insights count from this date. Anything logged earlier stays in History but doesn't count.</p>
       <div class="card-head" style="margin-top:20px"><h2>Streak rules</h2></div>
       <label class="check"><input type="checkbox" name="rest_days_count" ${s.rest_days_count ? 'checked' : ''}> Rest days extend the Full Forge streak</label>
       <p class="hint">Off (default): rest days are skipped, so they neither add to nor break the streak.</p>
@@ -1048,8 +1052,15 @@ V.settings = async () => {
       <div class="table-wrap"><table><thead><tr><th>When</th><th>By</th><th>Action</th><th>What</th><th>Changed</th></tr></thead><tbody>${audit.map(auditLine).join('')}</tbody></table></div></div>
   </section>`;
 };
+A['start-today'] = async () => {
+  if (!confirm('Make today Day 1? Streaks and the day counter restart from today. Nothing is deleted.')) return;
+  S.boot.settings = await api('settings', 'POST', { start_date: todayISO() });
+  toast('Today is Day 1. Light it up.');
+  location.hash = '#/today';
+};
 FORMS['settings-basic'] = async (f, fd) => {
   const body = { weight_unit: fd.get('weight_unit'), distance_unit: fd.get('distance_unit'), rest_days_count: !!fd.get('rest_days_count'),
+    start_date: fd.get('start_date') || st().start_date || todayISO(),
     logging_min_entries: Math.max(1, +fd.get('logging_min_entries') || 1), goal_streak: fd.get('goal_streak') || null,
     quotes_enabled: !!fd.get('quotes_enabled'), quotes: fd.get('quotes').split('\n').map(x => x.trim()).filter(Boolean), rest_timer_sec: +fd.get('rest_timer_sec') || 0 };
   S.boot.settings = await api('settings', 'POST', body);
