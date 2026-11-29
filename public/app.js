@@ -205,26 +205,57 @@ function statusMark(status, small) {
 }
 
 // ------------------------------------------------------------------ TODAY
-const WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
 const flameSvg = cls => `<svg class="flame-ico ${cls || ''}" viewBox="0 0 48 58" aria-hidden="true"><use href="#flame"/></svg>`;
-function forgeRing(planned, doneIds) {
-  const n = planned.length, R = 100, C = 2 * Math.PI * R, gap = n > 1 ? 22 : 0;
-  const seg = n ? (C - gap * n) / n : C;
-  let s = `<svg viewBox="0 0 240 240" role="img" aria-label="${doneIds.length} of ${n} sessions done"><circle cx="120" cy="120" r="84" fill="none" stroke="rgba(255,240,228,.06)" stroke-width="1"/><circle cx="120" cy="120" r="116" fill="none" stroke="rgba(255,240,228,.05)" stroke-width="1" stroke-dasharray="2 6"/><g transform="rotate(-90 120 120)">`;
-  if (!n) s += `<circle cx="120" cy="120" r="${R}" fill="none" stroke-width="14" class="seg-off" stroke-dasharray="3 12"/>`;
-  planned.forEach((r, i) => {
-    const on = doneIds.includes(r.id);
-    s += `<circle cx="120" cy="120" r="${R}" fill="none" stroke-width="14" stroke-linecap="round" class="${on ? 'seg-on' : 'seg-off'}" ${on ? `stroke="${esc(r.color || '#ff6a1f')}"` : ''}
-      stroke-dasharray="${seg} ${C - seg}" stroke-dashoffset="${-(i * (seg + gap)) - gap / 2}"><title>${esc(r.name)}${on ? ': done' : ''}</title></circle>`;
-  });
-  return s + '</g></svg>';
+function sideStreak(fs) {
+  if (!fs) return;
+  const h = `<a class="side-streak" href="#/progress" title="Full Forge days in a row">${flameSvg()}<div><b>${fs.current}</b><span>day streak · best ${fs.best}</span></div></a>`;
+  $('#side-streak').innerHTML = h; $('#m-streak').innerHTML = h;
 }
-function heroStatus(planned, doneCount, next) {
-  const n = planned.length;
-  if (!n) return 'Rest day. <em>Let the steel set.</em>';
-  if (doneCount === n) return 'Day forged. <em>Every session done.</em>';
-  if (!doneCount) return `The fire's lit. <em>Start with ${esc(next.name)}.</em>`;
-  return `${WORDS[doneCount] || doneCount} down. <em>${WORDS[n - doneCount] || n - doneCount} to go.</em>`;
+// Bars start from the last values shown, then grow to the new ones (AFTER.today), so a new log visibly pushes them up.
+const grow = (v, now, prev) => `style="--${v}:${prev ?? 0}%" data-v="${v}" data-to="${now}%"`;
+
+function energyCard(E, g) {
+  const goal = g.kcal ? g.kcal.target : null;
+  const base = E.baseline, burned = E.burned, eaten = E.eaten;
+  const max = Math.max(eaten, burned, goal || 0, 800) * 1.12;
+  const pct = v => rnd(100 * v / max, 2);
+  const P = S.prevE || {};
+  const now = { fuel: pct(eaten), burn: pct(burned), base: burned ? rnd(100 * (base || 0) / burned, 2) : 0, train: burned ? rnd(100 * E.training / burned, 2) : 0, goal: goal ? pct(goal) : 0 };
+  S.prevE = now;
+  const net = E.net;
+  const netCls = net == null ? '' : net <= 0 ? 'deficit' : 'surplus';
+  const geq = b => b ? '≥' : '';
+  const missing = E.baseline_missing.filter(k => k !== 'bodyweight');
+  const warn = base == null
+    ? `<div class="ewarn">${missing.length ? `Baseline burn needs your ${missing.map(k => ({ sex: 'sex', height_cm: 'height', age: 'age' }[k])).join(', ')}. <a href="#/settings">Add them in Settings →</a>` : 'Baseline burn needs a bodyweight. Log one below.'} Until then, Burned shows workouts only.</div>` : '';
+  return `<div class="card span-5 energy-card">
+    <div class="card-head"><h2>Fuel vs burned</h2><span class="small muted">kcal today</span></div>
+    <div class="energy">
+      <div class="ebars" role="img" aria-label="Fuel ${fmtN(eaten)} kcal, burned ${fmtN(burned)} kcal">
+        ${goal ? `<div class="etarget" ${grow('g', pct(goal), P.goal)}><span>Fuel goal ${fmtN(goal)}</span></div>` : ''}
+        <div class="ebar fuel"><div class="track"></div><div class="fill" ${grow('h', now.fuel, P.fuel)}></div>
+          <span class="cap fuel-text" ${grow('h', now.fuel, P.fuel)}>${geq(E.eaten_partial)}${fmtN(eaten)}</span><span class="lbl">Fuel</span></div>
+        <div class="ebar burn"><div class="track"></div><div class="fill" ${grow('h', now.burn, P.burn)}>
+            <div class="seg-train" ${grow('t', now.train, P.train)} title="Workouts ~${fmtN(E.training)} kcal"></div>
+            <div class="seg-base" style="--b:${now.base}%" title="Baseline ~${fmtN(base)} kcal"></div></div>
+          <span class="cap fire-text" ${grow('h', now.burn, P.burn)}>${fmtN(burned)}</span><span class="lbl">Burned</span></div>
+      </div>
+      <div class="estats">
+        <div class="estat"><div class="k"><i style="background:var(--fuel)"></i>Fuel</div><b>${geq(E.eaten_partial)}${fmtN(eaten)}<small>kcal</small></b>
+          <div class="d">${goal ? (eaten <= goal ? `${fmtN(goal - eaten)} left of ${fmtN(goal)}` : `${fmtN(eaten - goal)} over ${fmtN(goal)}`) : '<a href="#/settings">Set a goal</a>'}</div></div>
+        <div class="estat"><div class="k"><i style="background:var(--fire)"></i>Burned</div><b>~${fmtN(burned)}<small>kcal</small></b>
+          <div class="d">${base != null ? `baseline ${fmtN(base)}` : 'baseline unknown'} + workouts ${fmtN(E.training)}${E.training_partial ? ' (some unknown)' : ''}</div></div>
+        <div class="estat net ${netCls}"><div class="k">Net</div><b>${net == null ? '—' : (net > 0 ? '+' : '−') + fmtN(Math.abs(net))}<small>kcal</small></b>
+          <div class="d">${net == null ? 'needs baseline' : net <= 0 ? 'deficit so far' : 'surplus so far'}</div></div>
+      </div>
+    </div>
+    ${warn}
+    <form class="row" data-form="bodyweight" style="margin-top:16px;align-items:flex-end">
+      <label style="flex:1">Bodyweight (${wU()})<input type="number" step="0.1" name="value" inputmode="decimal" placeholder="${E.bodyweight_kg ? fmtN(kgOut(E.bodyweight_kg), 1) : 'needed for burn estimates'}"></label>
+      <button class="btn">Log</button>
+    </form>
+    <details><summary>How burned is estimated</summary><p class="hint">Baseline is a full day without exercise (Mifflin-St Jeor${base != null ? ` × ${st().profile.activity}` : ''}), typically within about ±10% for one person. Each logged workout adds MET × bodyweight × time. Net = fuel − burned, so it starts very negative and climbs as you log meals.</p></details>
+  </div>`;
 }
 
 V.today = async () => {
@@ -236,111 +267,84 @@ V.today = async () => {
   const done = day.sessions.filter(s => s.status === 'done');
   const live = day.sessions.filter(s => s.status === 'in_progress');
   const doneIds = planned.filter(r => done.some(s => s.routine_id === r.id)).map(r => r.id);
-  const next = planned.find(r => !doneIds.includes(r.id));
   const extra = done.filter(s => !sum.planned.includes(s.routine_id));
   const fs = T.streaks.forge;
+  sideStreak(fs);
   const startD = st().start_date || date;
   const dayN = Math.max(1, Math.round((parseD(date) - parseD(startD)) / 864e5) + 1);
   const full = planned.length && doneIds.length === planned.length;
-
-  const hero = `<section class="hero">
-    <div>
-      <p class="kicker"><span class="dot"></span>Day ${dayN} in the forge</p>
-      <h1 class="hero-title">${esc(fmtDate(date, { weekday: 'long' }))}</h1>
-      <p class="hero-date">${esc(fmtDate(date, { month: 'long', day: 'numeric', year: 'numeric' }))}</p>
-      <p class="hero-status">${heroStatus(planned, doneIds.length, next)}</p>
-      <div class="hero-actions">${next
-        ? (live.find(s => s.routine_id === next.id)
-          ? `<a class="btn primary xl" href="#/session/${live.find(s => s.routine_id === next.id).id}">Resume ${esc(next.name)}</a>`
-          : `<button class="btn primary xl" type="button" data-act="quick-done" data-id="${next.id}">✓ ${esc(next.name)} done</button>
-             <button class="btn lg" type="button" data-act="start-session" data-id="${next.id}">Start live session</button>`)
-        : full ? `<a class="btn lg" href="#/progress">See your progress →</a>`
-        : S.boot.routines.map(r => `<button class="chip" type="button" data-act="quick-done" data-id="${r.id}">+ ${esc(r.name)} anyway</button>`).join('')}</div>
-    </div>
-    <div class="ring-wrap">${forgeRing(planned, doneIds)}
-      <div class="ring-center ${full ? 'forged' : ''}">${planned.length
-        ? (full ? `${flameSvg()}<b>Forged</b>` : `<b>${doneIds.length}<small>/${planned.length}</small></b><span>sessions done</span>`)
-        : `<b>Rest</b><span>recovery day</span>`}</div></div>
-  </section>
-  ${T.quote ? `<p class="quote-band">${esc(T.quote)}</p>` : '<div style="height:24px"></div>'}`;
-
-  const tiles = planned.length ? `<div class="tiles">${planned.map(r => {
-      const ss = done.filter(s => s.routine_id === r.id);
-      const lv = live.find(s => s.routine_id === r.id);
-      return `<div class="tile ${ss.length ? 'done' : ''}" style="--c:${esc(r.color || '#ff6a1f')}">
-        <div><div class="t">${esc(r.name)}</div><div class="sub">${ss.length ? ss.map(s => `${fmtN(s.duration_min)} min${s.burn.kcal ? ` · ~${fmtN(s.burn.kcal)} kcal est.` : ''}`).join(', ') : r.minutes ? fmtN(r.minutes) + ' min' : 'Any length'}</div></div>
-        <div class="acts">${ss.length
-          ? `<span class="stamp"><i>✓</i>Forged</span><span class="spacer"></span><button class="icon-btn" type="button" title="Undo (delete this session)" aria-label="Undo ${esc(r.name)}" data-act="delete-session" data-id="${ss[ss.length - 1].id}">↺</button>`
-          : `<button class="check-btn" type="button" data-act="quick-done" data-id="${r.id}" aria-label="Mark ${esc(r.name)} done" title="Mark done">✓</button><span class="spacer"></span>
-             ${lv ? `<a class="btn sm" href="#/session/${lv.id}">Resume</a>` : `<button class="btn sm ghost" type="button" data-act="start-session" data-id="${r.id}">Live</button>`}`}</div></div>`;
-    }).join('')}</div>
-    ${full ? `<div class="forged">${flameSvg()}<div><strong>Day forged</strong><div class="small muted">Full Forge streak: ${fs.current} day${fs.current === 1 ? '' : 's'}. Best: ${fs.best}.</div></div></div>` : ''}`
-    : `<div class="rest-card"><b>Rest day</b><p class="muted">Nothing planned. Recovery is part of training, and rest days don't break your streak.</p></div>`;
-  const extraHtml = extra.length ? `<p class="small muted" style="margin-top:14px">Also done: ${extra.map(s => `<a href="#/session/${s.id}">${esc(s.name)}</a> (${fmtN(s.duration_min)} min)`).join(', ')}</p>` : '';
-
   const t = day.totals, g = day.goals;
+
+  const streak = (ic, n, label, cls = '') => `<a class="streak ${cls}" href="#/progress"><span class="ic">${ic}</span><div><b>${n}</b><span>${label}</span></div></a>`;
+  const head = `<header class="today-head">
+    <div><p class="eyebrow">${esc(fmtDate(date, { weekday: 'long', month: 'long', day: 'numeric' }))}</p>
+      <h1><span class="day-n">Day ${dayN}</span> ${full ? '· forged' : planned.length ? `· ${doneIds.length}/${planned.length} done` : '· rest day'}</h1>
+      ${T.quote ? `<p class="sub">${esc(T.quote)}</p>` : ''}</div>
+    <div class="streaks">
+      ${streak(flameSvg(), fs.current, `Full Forge streak · best ${fs.best}`, 'main')}
+      ${streak('⚡', T.streaks.active.current, 'Training days')}
+      ${streak('✎', T.streaks.logging.current, 'Logging days')}
+      ${T.streaks.goal ? streak('◎', T.streaks.goal.current, 'Goal days') : ''}
+    </div></header>`;
+
+  const woRow = (r, ss, lv) => {
+    const c = esc(r.color || '#ff6a1f');
+    const isDone = ss.length > 0;
+    const burn = ss.reduce((a, s) => a + (s.burn.kcal || 0), 0);
+    return `<div class="wo ${isDone ? 'done' : ''}" style="--c:${c}">
+      <div class="wo-ico">${isDone ? '✓' : esc((r.name || '?')[0])}</div>
+      <div><div class="t">${esc(r.name)}</div><div class="sub">${isDone
+        ? ss.map(s => `<b>${fmtN(s.duration_min)} min</b>`).join(' + ') + (burn ? ` · ~${fmtN(burn)} kcal burned` : ' · burn unknown (log a bodyweight)')
+        : r.minutes ? `${fmtN(r.minutes)} min planned` : 'Any length'}</div></div>
+      <div class="acts">${isDone
+        ? `<span class="stamp">Done</span><button class="icon-btn" type="button" title="Undo (delete this session)" aria-label="Undo ${esc(r.name)}" data-act="delete-session" data-id="${ss[ss.length - 1].id}">↺</button>`
+        : `${lv ? `<a class="btn sm" href="#/session/${lv.id}">Resume</a>` : `<button class="btn sm ghost" type="button" data-act="start-session" data-id="${r.id}">Live</button>`}
+           <button class="check-btn" type="button" data-act="quick-done" data-id="${r.id}" aria-label="Mark ${esc(r.name)} done" title="Mark done">✓</button>`}</div></div>`;
+  };
+  const others = S.boot.routines.filter(r => !sum.planned.includes(r.id));
+  const training = `<div class="card hot span-7">
+    <div class="card-head"><h2>Today's training</h2><a href="#/train">Routines →</a></div>
+    ${planned.length ? `<div class="train-prog"><div class="bar"><i style="width:${100 * doneIds.length / planned.length}%"></i></div><b>${doneIds.length}/${planned.length}</b></div>
+      <div class="train-list">${planned.map(r => woRow(r, done.filter(s => s.routine_id === r.id), live.find(s => s.routine_id === r.id))).join('')}</div>`
+      : '<div class="rest-card"><b>Rest day</b><p class="muted">Nothing planned. Rest days don\'t break your streak.</p></div>'}
+    ${extra.length ? `<div class="train-list" style="margin-top:12px">${extra.map(s => woRow(routineById(s.routine_id) || { name: s.name, color: '#8a8fa3' }, [s])).join('')}</div>` : ''}
+    ${full ? `<div class="forged">${flameSvg()}<div><strong>Day forged</strong><div class="small muted">Every planned session done. Streak: ${fs.current} day${fs.current === 1 ? '' : 's'}.</div></div></div>` : ''}
+    ${others.length ? `<div class="chips" style="margin-top:16px">${others.map(r => `<button class="chip" type="button" data-act="quick-done" data-id="${r.id}">+ ${esc(r.name)}</button>`).join('')}</div>` : ''}
+  </div>`;
+
   const favMeals = S.boot.saved_meals.filter(m => m.favorite).slice(0, 6);
   const favFoods = S.boot.foods.filter(f => f.favorite).slice(0, 6);
-  const macro = k => { const gg = g[k]; const v = t.totals[k]; return `<div class="macro"><span>${esc(NL(k))}</span><b>${t.unknown[k] ? '≥' : ''}${fmtN(v, 0)}<small class="faint" style="font-size:14px"> ${NU(k)}</small></b>
-      ${gg ? `<div class="bar" title="${gg.mode === 'max' ? 'Limit' : 'Target'} ${fmtN(gg.target)}"><i style="width:${Math.min(100, 100 * v / gg.target)}%"></i></div>` : ''}</div>`; };
+  const macro = k => { const gg = g[k]; const v = t.totals[k]; return `<div class="macro"><span>${esc(NL(k))}</span><b>${t.unknown[k] ? '≥' : ''}${fmtN(v, 0)}<small class="faint" style="font-size:13px"> ${NU(k)}</small></b>
+      ${gg ? `<div class="bar" title="${gg.mode === 'max' ? 'Limit' : 'Target'} ${fmtN(gg.target)}"><i style="width:${Math.min(100, 100 * v / gg.target)}%"></i></div><small class="faint">${gg.mode === 'max' ? '≤' : '≥'} ${fmtN(gg.target)}</small>` : ''}</div>`; };
   const otherGoals = NUT().filter(k => g[k] && !['kcal', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g'].includes(k));
-  const kg = g.kcal;
-  const wk = T.week;
-  const hint = S.boot.mode === 'hosted' ? 'In <b>Claude</b> (desktop or phone)' : 'In <b>Claude Desktop</b>';
-
-  return `${hero}
-  <section class="grid">
-    <div class="card hot span-12"><div class="card-head"><h2>Today's sessions</h2><a href="#/train">Routines →</a></div>${tiles}${extraHtml}</div>
-
-    <div class="card span-7">
-      <div class="card-head"><h2>Fuel</h2><a href="#/fuel/${date}">Open log →</a></div>
-      ${kcalHero(t, g)}
-      ${kg ? `<div class="heatbar" style="margin-top:14px"><i style="width:${Math.min(100, 100 * t.totals.kcal / kg.target)}%"></i></div>` : ''}
-      <div class="macros">${['protein_g', 'carbs_g', 'fat_g', 'fiber_g'].map(macro).join('')}</div>
-      ${otherGoals.length ? `<div class="nutr">${nutrRows(t, g, otherGoals)}</div>` : ''}
-      ${completenessNote(t)}
-      <h3 style="margin-top:22px">Quick log</h3>
-      <div class="chips" style="margin-top:10px">
-        ${favMeals.map(m => `<button class="chip" type="button" data-act="log-meal" data-id="${m.id}" data-meal="${esc(m.meal || '')}">${esc(m.name)} <span class="k">${m.unknown.kcal ? '≥' : ''}${fmtN(m.totals.kcal)}</span></button>`).join('')}
-        ${favFoods.map(f => `<button class="chip" type="button" data-act="log-food" data-id="${f.id}">${esc(f.name)} <span class="k">${fmtN(f.kcal)}</span></button>`).join('')}
-        <button class="chip" type="button" data-act="new-entry" data-date="${date}">+ Add food</button>
-        <button class="chip" type="button" data-act="new-note" data-date="${date}">✎ Quick note</button>
+  const fuel = `<div class="card cool span-12">
+    <div class="card-head"><h2>Fuel</h2><a href="#/fuel/${date}">Open log →</a></div>
+    <div class="grid">
+      <div class="span-6">
+        <div class="macros">${['protein_g', 'carbs_g', 'fat_g', 'fiber_g'].map(macro).join('')}</div>
+        ${otherGoals.length ? `<div class="nutr">${nutrRows(t, g, otherGoals)}</div>` : ''}
+        ${completenessNote(t)}
+        <h3 style="margin-top:20px">Quick log</h3>
+        <div class="chips" style="margin-top:10px">
+          ${favMeals.map(m => `<button class="chip" type="button" data-act="log-meal" data-id="${m.id}" data-meal="${esc(m.meal || '')}">${esc(m.name)} <span class="k">${m.unknown.kcal ? '≥' : ''}${fmtN(m.totals.kcal)}</span></button>`).join('')}
+          ${favFoods.map(f => `<button class="chip" type="button" data-act="log-food" data-id="${f.id}">${esc(f.name)} <span class="k">${fmtN(f.kcal)}</span></button>`).join('')}
+          <button class="chip" type="button" data-act="new-entry" data-date="${date}">+ Add food</button>
+          <button class="chip" type="button" data-act="new-note" data-date="${date}">✎ Quick note</button>
+        </div>
       </div>
-      <div class="claude-hint">Varied meal? ${hint}, just say what you ate, e.g. <i>“dinner: 3 plates of chicken, rice and salad”</i>. Claude estimates it and logs it here.</div>
-    </div>
+      <div class="span-6"><h3 style="margin-bottom:8px">Logged today</h3>
+        ${day.food.length ? day.food.map(entryRow).join('') : '<div class="empty">Nothing logged yet. Tap a quick-log chip, or tell Claude what you ate.</div>'}</div>
+    </div></div>`;
 
-    <div class="card span-5">
-      <div class="card-head"><h2>Streak</h2><a href="#/progress" title="What each streak means">How streaks work →</a></div>
-      <div class="streak-hero">${flameSvg()}<div class="big">${fs.current}<small>Full Forge day${fs.current === 1 ? '' : 's'} in a row</small></div></div>
-      <p class="small muted" style="margin-top:14px">A Full Forge day means every planned session is done. Rest days are skipped. Best ${fs.best} · total ${fs.total}.</p>
-      <div class="stat-row">
-        <div class="stat"><b>${T.streaks.logging.current}</b><span>Logging streak</span></div>
-        <div class="stat"><b>${T.streaks.active.current}</b><span>Training-day streak</span></div>
-        ${T.streaks.goal ? `<div class="stat"><b>${T.streaks.goal.current}</b><span>Goal-day streak</span></div>` : ''}
-      </div>
-      ${T.streaks.milestones.streak_next ? `<p class="small faint" style="margin-top:14px">Next badge: ${T.streaks.milestones.streak_next}-day streak.</p>` : ''}
-    </div>
-
-    <div class="card span-7">
-      <div class="card-head"><h2>Logged today</h2><a href="#/history/${date.slice(0, 7)}/${date}">History →</a></div>
-      ${day.food.length ? day.food.map(entryRow).join('') : '<div class="empty">No food logged yet. Use a quick-log chip or tell Claude.</div>'}
-    </div>
-
-    <div class="card span-5">
-      <div class="card-head"><h2>This week</h2><span class="small muted">Mon–Sun</span></div>
-      <div class="week">${wk.days.map((d, i) => `<div class="wd ${d.date === date ? 'today' : ''}" title="${esc(fmtDate(d.date))}: ${esc(d.planned_names.join(', ') || 'rest')}"><div class="l">${DAYS[i]}</div>${statusMark(d.status)}</div>`).join('')}</div>
-      <div class="rings">${wk.rings.filter(r => r.target).map(r => `<div class="ring-row"><span>${esc(r.name)}</span><div class="bar"><i style="width:${Math.min(100, 100 * r.done / r.target)}%;background:${esc(r.color || '#ff6a1f')};color:${esc(r.color || '#ff6a1f')}"></i></div><span class="num muted">${r.done}/${r.target}</span></div>`).join('')}</div>
-      <hr>
-      <form class="row" data-form="bodyweight" style="align-items:flex-end">
-        <label style="flex:1">Bodyweight (${wU()})<input type="number" step="0.1" name="value" inputmode="decimal" placeholder="${T.bodyweight_kg ? fmtN(kgOut(T.bodyweight_kg), 1) : 'optional'}"></label>
-        <button class="btn">Log</button>
-      </form>
-      <p class="hint">${T.bodyweight_kg ? `Latest: ${fmtN(kgOut(T.bodyweight_kg), 1)} ${wU()}. Used for calorie-burn estimates.` : 'Optional. Used only to estimate calories burned.'}</p>
-    </div>
-  </section>`;
+  return `${head}<section class="grid">${training}${energyCard(day.energy, g)}${fuel}</section>`;
 };
 
-AFTER.today = () => { if (!st().onboarded) openOnboarding(); };
+AFTER.today = () => {
+  const go = () => $$('[data-to]').forEach(el => el.style.setProperty('--' + el.dataset.v, el.dataset.to));
+  requestAnimationFrame(() => requestAnimationFrame(go));
+  setTimeout(go, 150); // fallback where animation frames are throttled
+  if (!st().onboarded) openOnboarding();
+};
 
 A['quick-done'] = async el => {
   const before = S.lastToday && S.lastToday.day.summary.status;
@@ -925,8 +929,9 @@ function dataTable(rows, cols) {
 // ------------------------------------------------------------------ PROGRESS
 V.progress = async () => {
   const end = todayISO(), start = addDays(end, -27);
-  const [stk, ins, days, bw] = await Promise.all([api('streaks'), api(`insights?days=${S.insDays}&end=${end}`), api(`range?start=${start}&end=${end}`), api('measurements?kind=bodyweight')]);
+  const [stk, ins, days, bw, TD] = await Promise.all([api('streaks'), api(`insights?days=${S.insDays}&end=${end}`), api(`range?start=${start}&end=${end}`), api('measurements?kind=bodyweight'), api('today?date=' + end)]);
   const goals = st().goals;
+  const wk = TD.week;
   const short = d => fmtDate(d, { month: 'numeric', day: 'numeric' });
   const kcalPts = days.map(d => ({ label: fmtDate(d.date), short: short(d.date), v: d.food.entries ? d.food.totals.kcal : null,
     tip: d.food.entries ? `${d.food.unknown.kcal ? '≥' : ''}${fmtN(d.food.totals.kcal)} kcal${d.food.pending ? ' (+ pending notes)' : ''}` : 'No food logged' }));
@@ -947,6 +952,9 @@ V.progress = async () => {
   const ms = stk.milestones;
   return `<header class="page-head"><div><p class="eyebrow">Progress</p><h1>How it's going</h1></div></header>
   <section class="grid">
+    <div class="card span-12"><div class="card-head"><h2>This week</h2><span class="small muted">Mon–Sun</span></div>
+      <div class="week">${wk.days.map((d, i) => `<div class="wd ${d.date === end ? 'today' : ''}" title="${esc(fmtDate(d.date))}: ${esc(d.planned_names.join(', ') || 'rest')}"><div class="l">${DAYS[i]}</div>${statusMark(d.status)}</div>`).join('')}</div>
+      <div class="rings">${wk.rings.filter(r => r.target).map(r => `<div class="ring-row"><span>${esc(r.name)}</span><div class="bar"><i style="width:${Math.min(100, 100 * r.done / r.target)}%;background:${esc(r.color || '#ff6a1f')};color:${esc(r.color || '#ff6a1f')}"></i></div><span class="num muted">${r.done}/${r.target}</span></div>`).join('')}</div></div>
     <div class="card span-12"><div class="card-head"><h2>Streaks</h2><a class="small" href="#/settings">Streak rules</a></div>
       <p class="small muted">Each streak measures one thing. They're never combined into a score.</p>
       <div class="stat-row" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">${['forge', 'active', 'logging', 'goal'].filter(k => stk[k]).map(k => streakCard(k, stk[k])).join('')}</div>
@@ -1025,9 +1033,22 @@ V.settings = async () => {
       <label style="margin-top:10px">Goal-day streak uses<select name="goal_streak"><option value="">(off)</option>${NUT().map(k => `<option value="${k}" ${s.goal_streak === k ? 'selected' : ''}>${esc(NL(k))} goal</option>`).join('')}</select></label>
       <label style="margin-top:10px">Rest timer between sets (seconds)<input type="number" min="0" name="rest_timer_sec" value="${s.rest_timer_sec}" style="width:110px"></label>
       <div class="card-head" style="margin-top:20px"><h2>Motivation</h2></div>
-      <label class="check"><input type="checkbox" name="quotes_enabled" ${s.quotes_enabled ? 'checked' : ''}> Show a short line on the Today screen</label>
+      <label class="check"><input type="checkbox" name="quotes_enabled" ${s.quotes_enabled ? 'checked' : ''}> Show a short line under the Today header</label>
       <label style="margin-top:10px">Lines (one per line; one is shown per day)<textarea name="quotes" rows="6">${esc((s.quotes || []).join('\n'))}</textarea></label>
       <div class="row" style="margin-top:14px"><button class="btn primary">Save</button><button class="btn ghost" type="button" data-act="open-onboarding">Run setup again</button></div>
+    </form>
+
+    <form class="card span-6" data-form="settings-profile">
+      <div class="card-head"><h2>Body profile</h2><span class="small muted">for the baseline burn</span></div>
+      <p class="small muted">Used only to estimate what you burn on a day without exercise (Mifflin-St Jeor equation). Bodyweight comes from your latest weigh-in. Leave blank to turn the baseline off.</p>
+      <div class="fields">
+        <label>Sex (for the equation)<select name="sex"><option value="">Not set</option><option value="male" ${s.profile.sex === 'male' ? 'selected' : ''}>Male</option><option value="female" ${s.profile.sex === 'female' ? 'selected' : ''}>Female</option></select></label>
+        <label>Height (cm)<input type="number" step="0.5" min="100" max="250" name="height_cm" value="${s.profile.height_cm ?? ''}"></label>
+        <label>Age<input type="number" step="1" min="10" max="110" name="age" value="${s.profile.age ?? ''}"></label>
+        <label class="wide">Daily life, not counting workouts<select name="activity">${[[1.2, 'Mostly sitting (desk job)'], [1.3, 'Some walking or standing'], [1.4, 'On my feet most of the day']].map(([v, l]) => `<option value="${v}" ${+s.profile.activity === v ? 'selected' : ''}>${l} (× ${v})</option>`).join('')}</select></label>
+      </div>
+      <p class="hint">Workouts are added on top from what you log, so pick the level for a day with no training. Age doesn't update itself; change it on your birthday.</p>
+      <div class="row" style="margin-top:14px"><button class="btn primary">Save profile</button></div>
     </form>
 
     <form class="card span-6" data-form="settings-goals">
@@ -1065,6 +1086,11 @@ FORMS['settings-basic'] = async (f, fd) => {
     quotes_enabled: !!fd.get('quotes_enabled'), quotes: fd.get('quotes').split('\n').map(x => x.trim()).filter(Boolean), rest_timer_sec: +fd.get('rest_timer_sec') || 0 };
   S.boot.settings = await api('settings', 'POST', body);
   toast('Settings saved'); refresh();
+};
+FORMS['settings-profile'] = async (f, fd) => {
+  const profile = { sex: fd.get('sex') || null, height_cm: numOrNull(fd.get('height_cm')), age: numOrNull(fd.get('age')), activity: Number(fd.get('activity')) || 1.2 };
+  S.boot.settings = await api('settings', 'POST', { profile });
+  toast('Profile saved'); refresh();
 };
 FORMS['settings-goals'] = async (f, fd) => {
   const goals = {};

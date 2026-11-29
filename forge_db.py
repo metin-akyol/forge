@@ -60,6 +60,9 @@ DEFAULT_SETTINGS = {
     "plate_note": "",
     "rest_timer_sec": 60,
     "timezone": None,             # IANA name, filled in from the browser; used for "today" on the server
+    # Body profile for the baseline (non-workout) burn estimate. Nothing is assumed: the
+    # baseline stays unknown until sex, height and age are set.
+    "profile": {"sex": None, "height_cm": None, "age": None, "activity": 1.2},
 }
 
 TABLES = {
@@ -1346,12 +1349,45 @@ def quote_for(s, date):
     return qs[dt.date.fromisoformat(date).toordinal() % len(qs)]
 
 
+ACTIVITY_LEVELS = {1.2: "Mostly sitting (desk job)", 1.3: "Some walking or standing",
+                   1.4: "On my feet most of the day"}
+
+
+def baseline_burn(profile, bw_kg):
+    """Estimated kcal burned on a day with no workout: Mifflin-St Jeor resting rate times a
+    non-exercise activity factor. Workouts are added separately, so the factor covers daily life
+    only. Typical error for one person is around ±10%. Returns (kcal or None, missing fields)."""
+    p = profile or {}
+    missing = [k for k in ("sex", "height_cm", "age") if not p.get(k)]
+    if not bw_kg:
+        missing.append("bodyweight")
+    if missing:
+        return None, missing
+    bmr = 10 * bw_kg + 6.25 * float(p["height_cm"]) - 5 * float(p["age"]) + (5 if p["sex"] == "male" else -161)
+    return round(bmr * float(p.get("activity") or 1.2)), []
+
+
+def energy(conn, date, s, summ, totals):
+    """Fuel in vs estimated burn for one day. Burn = baseline (no workout) + logged workouts."""
+    bw = latest_bodyweight_kg(conn, date)
+    base, missing = baseline_burn(s.get("profile"), bw)
+    training = summ["burn_kcal"] or 0
+    eaten = totals["totals"]["kcal"]
+    burned = (base or 0) + training
+    return {"eaten": eaten, "eaten_partial": bool(totals["unknown"]["kcal"] or totals["pending"]),
+            "baseline": base, "baseline_missing": missing, "training": training,
+            "training_partial": summ["burn_partial"], "burned": burned,
+            "net": round(eaten - burned) if base is not None else None, "bodyweight_kg": bw}
+
+
 def day_detail(conn, date):
     s = get_settings(conn)
     summ = day_summaries(conn, date, date)[date]
     entries = food_entries(conn, date)
+    totals = food_totals(entries)
     return {"date": date, "summary": summ, "sessions": sessions(conn, date),
-            "food": entries, "totals": food_totals(entries), "goals": goal_status(s["goals"], food_totals(entries)),
+            "food": entries, "totals": totals, "goals": goal_status(s["goals"], totals),
+            "energy": energy(conn, date, s, summ, totals),
             "measurements": [m for m in measurements(conn) if m["date"] == date]}
 
 

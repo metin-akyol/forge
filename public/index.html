@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#080605">
+  <meta name="theme-color" content="#07080c">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -24,7 +24,7 @@
     </defs>
   </svg>
   <div id="app" hidden>
-    <header class="topbar">
+    <aside class="side">
       <a class="brand" href="#/today" aria-label="The Forge, home"><svg viewBox="0 0 48 58" aria-hidden="true"><use href="#flame"/></svg><span>The Forge</span></a>
       <nav class="nav" aria-label="Main">
         <a href="#/today" data-nav="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c2 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 4 0-4 0-6 1-9z"/></svg><span>Today</span></a>
@@ -34,8 +34,9 @@
         <a href="#/progress" data-nav="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg><span>Progress</span></a>
         <a href="#/settings" data-nav="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Settings</span></a>
       </nav>
-      <div class="top-right"><span class="date" id="top-date"></span></div>
-    </header>
+      <div class="side-foot"><div id="side-streak"></div><span class="side-date" id="top-date"></span></div>
+    </aside>
+    <header class="mtop"><a class="brand" href="#/today" aria-label="The Forge, home"><svg viewBox="0 0 48 58" aria-hidden="true"><use href="#flame"/></svg><span>The Forge</span></a><div id="m-streak"></div></header>
     <main id="main" tabindex="-1"><div class="loading">Stoking the fire…</div></main>
   </div>
   <div id="gate-root"></div>

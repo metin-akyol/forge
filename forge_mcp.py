@@ -156,6 +156,9 @@ def _today_payload(conn, date=None):
         "totals": day["totals"]["totals"], "unknown_counts": day["totals"]["unknown"],
         "pending_notes": day["totals"]["pending"],
         "goals": {k: v for k, v in day["goals"].items() if v},
+        "energy": dict(day["energy"], note="Estimates. burned = baseline (Mifflin-St Jeor x daily-life factor, "
+                       "no workout) + MET-based workout burn; net = eaten - burned. baseline is null until "
+                       "sex, height and age are set in Settings."),
         "streaks": {k: {"current": v["current"], "best": v["best"], "rule": v["rule"]}
                     for k, v in b["streaks"].items() if k != "milestones"},
         "units": {"weight": s["weight_unit"], "distance": s["distance_unit"]},
